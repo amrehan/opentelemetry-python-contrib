@@ -28,10 +28,9 @@ When running the above example you will see the following output:
 
     2025-03-05 09:40:04,398 WARNING [root] [example.py:7] [trace_id=0 span_id=0 resource.service.name= trace_sampled=False] - OTel test
 
-The environment variable `OTEL_PYTHON_LOG_CORRELATION` must be set to `true`
-in order to enable trace context injection into logs by calling
-`logging.basicConfig()` and setting a logging format that makes use of the
-injected tracing variables.
+The environment variable `OTEL_PYTHON_LOG_CORRELATION` can be set to `true`
+to call `logging.basicConfig()` and set a logging format that makes use of
+the injected tracing variables.
 
 Alternatively, `set_logging_format` argument can be set to `True` when
 initializing the `LoggingInstrumentor` class to achieve the same effect:
@@ -43,6 +42,20 @@ initializing the `LoggingInstrumentor` class to achieve the same effect:
     from opentelemetry.instrumentation.logging import LoggingInstrumentor
 
     LoggingInstrumentor().instrument(set_logging_format=True)
+
+    logging.warning('OTel test')
+
+If your application configures logging itself and you only need the
+OpenTelemetry fields injected into log records, use `enable_trace_context`
+instead. This will not call `logging.basicConfig()`:
+
+.. code-block:: python
+
+    import logging
+
+    from opentelemetry.instrumentation.logging import LoggingInstrumentor
+
+    LoggingInstrumentor().instrument(enable_trace_context=True)
 
     logging.warning('OTel test')
 
@@ -121,6 +134,8 @@ class LoggingInstrumentor(BaseInstrumentor):  # pylint: disable=empty-docstring
     Args:
         tracer_provider: Tracer provider instance that can be used to fetch a tracer.
         set_logging_format: When set to True, it calls logging.basicConfig() and sets a logging format.
+        enable_trace_context: When set to True, injects OpenTelemetry trace context
+            fields into log records without changing the logging format.
         logging_format: Accepts a string and sets it as the logging format when set_logging_format
             is set to True.
         log_level: Accepts one of the following values and sets the logging level to it.
@@ -154,6 +169,11 @@ class LoggingInstrumentor(BaseInstrumentor):  # pylint: disable=empty-docstring
             environ.get(OTEL_PYTHON_LOG_CORRELATION, "false").lower()
             == "true",
         )
+        enable_trace_context = kwargs.get(
+            "enable_trace_context", set_logging_format
+        )
+        if set_logging_format:
+            enable_trace_context = True
 
         if set_logging_format:
             log_format = kwargs.get(
@@ -171,14 +191,14 @@ class LoggingInstrumentor(BaseInstrumentor):  # pylint: disable=empty-docstring
         def record_factory(*args, **kwargs):
             record = old_factory(*args, **kwargs)
 
-            # this factory is a no-op if log correlation or log hook are not set
-            if not set_logging_format and not callable(
+            # this factory is a no-op if trace context or log hook are not set
+            if not enable_trace_context and not callable(
                 LoggingInstrumentor._log_hook
             ):
                 return record
 
-            # out of spec attributes are added to the log record only if log correlation is set
-            if set_logging_format:
+            # out of spec attributes are added to the log record only if trace context is enabled
+            if enable_trace_context:
                 record.otelSpanID = "0"
                 record.otelTraceID = "0"
                 record.otelTraceSampled = False
@@ -199,7 +219,7 @@ class LoggingInstrumentor(BaseInstrumentor):  # pylint: disable=empty-docstring
             if span != INVALID_SPAN:
                 ctx = span.get_span_context()
                 if ctx != INVALID_SPAN_CONTEXT:
-                    if set_logging_format:
+                    if enable_trace_context:
                         record.otelSpanID = format(ctx.span_id, "016x")
                         record.otelTraceID = format(ctx.trace_id, "032x")
                         record.otelTraceSampled = ctx.trace_flags.sampled

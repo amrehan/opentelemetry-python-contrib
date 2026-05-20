@@ -87,6 +87,7 @@ class TestLoggingInstrumentor(TestBase):
             self.assertEqual(record.otelTraceID, trace_id)
             self.assertEqual(record.otelTraceSampled, trace_sampled)
             self.assertEqual(record.otelServiceName, "unknown_service")
+            return record
 
     @mock.patch.dict("os.environ", {"OTEL_PYTHON_LOG_CORRELATION": "true"})
     def test_trace_context_injection_with_log_correlation_from_env_var(self):
@@ -101,6 +102,24 @@ class TestLoggingInstrumentor(TestBase):
                 span_id, trace_id, trace_sampled
             )
 
+    @mock.patch.dict("os.environ", {"OTEL_PYTHON_LOG_CORRELATION": "true"})
+    def test_trace_context_injection_with_log_correlation_env_var_and_log_hook(
+        self,
+    ):
+        LoggingInstrumentor().uninstrument()
+        LoggingInstrumentor().instrument(log_hook=log_hook)
+        with self.tracer.start_as_current_span("s1") as span:
+            span_ctx = span.get_span_context()
+            span_id = format(span_ctx.span_id, "016x")
+            trace_id = format(span_ctx.trace_id, "032x")
+            trace_sampled = span_ctx.trace_flags.sampled
+            record = self.assert_trace_context_injected(
+                span_id, trace_id, trace_sampled
+            )
+            self.assertEqual(
+                record.custom_user_attribute_from_log_hook, "some-value"
+            )
+
     def test_trace_context_injection_with_log_correlation_instrument_arg(self):
         LoggingInstrumentor().uninstrument()
         LoggingInstrumentor().instrument(set_logging_format=True)
@@ -112,6 +131,49 @@ class TestLoggingInstrumentor(TestBase):
             self.assert_trace_context_injected(
                 span_id, trace_id, trace_sampled
             )
+
+    @mock.patch("logging.basicConfig")
+    def test_trace_context_injection_without_basic_config(
+        self, basic_config_mock
+    ):
+        LoggingInstrumentor().uninstrument()
+        LoggingInstrumentor().instrument(enable_trace_context=True)
+        basic_config_mock.assert_not_called()
+
+        with self.tracer.start_as_current_span("s1") as span:
+            span_ctx = span.get_span_context()
+            span_id = format(span_ctx.span_id, "016x")
+            trace_id = format(span_ctx.trace_id, "032x")
+            trace_sampled = span_ctx.trace_flags.sampled
+            self.assert_trace_context_injected(
+                span_id, trace_id, trace_sampled
+            )
+
+        basic_config_mock.assert_not_called()
+
+    @mock.patch("logging.basicConfig")
+    def test_trace_context_injection_without_basic_config_with_log_hook(
+        self, basic_config_mock
+    ):
+        LoggingInstrumentor().uninstrument()
+        LoggingInstrumentor().instrument(
+            enable_trace_context=True, log_hook=log_hook
+        )
+        basic_config_mock.assert_not_called()
+
+        with self.tracer.start_as_current_span("s1") as span:
+            span_ctx = span.get_span_context()
+            span_id = format(span_ctx.span_id, "016x")
+            trace_id = format(span_ctx.trace_id, "032x")
+            trace_sampled = span_ctx.trace_flags.sampled
+            record = self.assert_trace_context_injected(
+                span_id, trace_id, trace_sampled
+            )
+            self.assertEqual(
+                record.custom_user_attribute_from_log_hook, "some-value"
+            )
+
+        basic_config_mock.assert_not_called()
 
     def test_no_trace_context_injection_by_default(self):
         with self.tracer.start_as_current_span("s1"):

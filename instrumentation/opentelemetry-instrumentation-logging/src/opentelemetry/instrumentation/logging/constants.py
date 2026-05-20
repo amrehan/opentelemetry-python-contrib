@@ -39,9 +39,11 @@ The integration uses the following logging format by default:
 
     {default_logging_format}
 
-The integration is opt-in and must be enabled explicitly by setting the environment variable ``OTEL_PYTHON_LOG_CORRELATION`` to ``true``.
-Setting ``OTEL_PYTHON_LOG_CORRELATION`` to ``true`` calls ``logging.basicConfig()`` to set a logging format that actually makes
-use of the injected variables.
+Trace context injection is opt-in. Setting the environment variable ``OTEL_PYTHON_LOG_CORRELATION`` to ``true`` calls
+``logging.basicConfig()`` to set a logging format that actually makes use of the injected variables.
+
+If your application configures logging itself, use ``enable_trace_context=True`` when calling ``LoggingInstrumentor().instrument()``
+to inject these fields into log records without calling ``logging.basicConfig()``.
 
 Environment variables
 ---------------------
@@ -60,15 +62,21 @@ The default value is ``false``.
 
 .. envvar:: OTEL_PYTHON_LOG_CORRELATION
 
-This env var must be set to ``true`` in order to enable trace context injection into logs by calling ``logging.basicConfig()`` and
-setting a logging format that makes use of the injected tracing variables.
+Set this env var to ``true`` to enable trace context injection and configure logging by calling ``logging.basicConfig()``
+with a logging format that makes use of the injected tracing variables.
 
 Alternatively, ``set_logging_format`` argument can be set to ``True`` when initializing the ``LoggingInstrumentor`` class to achieve the
 same effect.
 
 .. code-block::
 
-    LoggingInstrumentor(set_logging_format=True)
+    LoggingInstrumentor().instrument(set_logging_format=True)
+
+To inject trace context fields without calling ``logging.basicConfig()``, set ``enable_trace_context`` instead:
+
+.. code-block::
+
+    LoggingInstrumentor().instrument(enable_trace_context=True)
 
 The default value is ``false``.
 
@@ -80,7 +88,7 @@ Alternatively, a custom logging format can be passed to the ``LoggingInstrumento
 
 .. code-block::
 
-    LoggingInstrumentor(logging_format='%(msg)s [span_id=%(span_id)s]')
+    LoggingInstrumentor().instrument(logging_format='%(msg)s [span_id=%(span_id)s]')
 
 
 The default value is:
@@ -101,7 +109,7 @@ Alternatively, the level can be set via the ``log_handler_level`` argument:
 
 .. code-block::
 
-    LoggingInstrumentor(log_handler_level=logging.WARNING)
+    LoggingInstrumentor().instrument(log_handler_level=logging.WARNING)
 
 The default value is ``notset``.
 
@@ -113,7 +121,7 @@ Alternatively, log level can be passed to the ``LoggingInstrumentor`` during ini
 
 .. code-block::
 
-    LoggingInstrumentor(log_level=logging.DEBUG)
+    LoggingInstrumentor().instrument(log_level=logging.DEBUG)
 
 
 The default value is ``info``.
@@ -142,6 +150,9 @@ adding the following placeholders to your logging format:
 
     %(otelSpanID)s %(otelTraceID)s %(otelServiceName)s %(otelTraceSampled)s
 
+When configuring logging yourself, call ``LoggingInstrumentor().instrument(enable_trace_context=True)`` so those placeholders are
+available on each log record without changing your logging configuration.
+
 
 
 API
@@ -152,6 +163,7 @@ API
     from opentelemetry.instrumentation.logging import LoggingInstrumentor
 
     LoggingInstrumentor().instrument(set_logging_format=True)
+    LoggingInstrumentor().instrument(enable_trace_context=True)
 
 
 Note
